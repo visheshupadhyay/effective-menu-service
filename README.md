@@ -1,173 +1,130 @@
 # Effective Menu Service
 
-The Effective Menu Service consumes Catalog menu-item events, maintains one read-model snapshot per outlet, and serves the customer menu API.
+This is the read side of the food-catalog system. Catalog owns menu changes; this service turns those Kafka events into the outlet-specific menu a customer can safely read.
 
-## Local run
+I built it to explore the uncomfortable parts of that split: an event can arrive twice, arrive late, be malformed, or arrive while Redis is unavailable. The customer should still see the newest safe menu that this service has durably materialized.
 
-Start PostgreSQL and Kafka from `deliveryhero-platform-integration`, then run:
-
-```powershell
-$env:EFFECTIVE_MENU_DB_URL = "jdbc:postgresql://127.0.0.1:5434/effective_menu_db"
-$env:EFFECTIVE_MENU_DB_USERNAME = "effective_menu_app"
-$env:EFFECTIVE_MENU_DB_PASSWORD = "effective_menu_password"
-$env:KAFKA_BOOTSTRAP_SERVERS = "127.0.0.1:9092"
-mvn spring-boot:run
-```
-
-The service runs on `http://localhost:8081`. The customer endpoint is:
+## The job of this service
 
 ```text
-GET /api/v1/outlets/{outletId}/menu
+Catalog outbox
+  -> Kafka event
+  -> Effective Menu PostgreSQL snapshot
+  -> Redis cache-aside copy
+  -> GET /api/v1/outlets/{outletId}/menu
 ```
 
-Health endpoint: `http://localhost:8081/actuator/health`.
+This service owns its own PostgreSQL snapshot and never queries Catalog's database. Redis is a rebuildable serving cache, not the source of truth.
 
-## Event flow
+There are two ways a snapshot changes:
 
-```text
-Catalog Command Service
-    -> Kafka: catalog.menu-item.changed
-    -> Effective Menu Service consumer
-    -> idempotent/version-aware snapshot update
-    -> effective-menu PostgreSQL read model
-    -> GET /api/v1/outlets/{outletId}/menu
-```
+- a normal menu-item event updates one item already known by an outlet;
+- an `OUTLET_MENU_INITIALIZED` event creates the first complete snapshot when a new outlet becomes active.
 
-This service never reads the Catalog Service database directly.
+## A quick example: Burger v7 arrives after Burger v8
 
-## Redis cache behavior
+Suppose version 7 says a burger costs `10`, and version 8 says it costs `12`. Kafka can redeliver version 7 later. If the consumer simply trusted arrival order, the customer menu would incorrectly return to `10`.
 
-Redis is a performance layer; PostgreSQL remains the source of truth for
-effective-menu snapshots.
+[`DefaultMenuItemChangedEventHandler`](src/main/java/com/vishesh/effectivemenu/catalog/event/application/DefaultMenuItemChangedEventHandler.java) handles this in two layers:
 
-- Cache keys use the form `effective-menu:outlet:{outletId}`.
-- A cached snapshot lives for the configured TTL (`60s` by default).
-- A cache hit returns the snapshot without a PostgreSQL query.
-- A cache miss reads PostgreSQL and then refreshes Redis.
-- Redis read, write, eviction, or JSON-deserialization failures are converted
-  into safe cache misses/fallbacks. They do not fail the customer menu request.
-- When locking is enabled, the first request that misses Redis obtains a
-  per-outlet refresh lock. It loads PostgreSQL and fills Redis; concurrent
-  requests wait briefly and reuse the refreshed value. The lock expires after
-  `5s` to prevent a permanently stuck lock.
-- A menu-item event evicts the affected outlet key. The next customer request
-  reads the updated PostgreSQL snapshot and repopulates Redis.
+1. `processed_event` records an event ID after it has been dealt with, so an exact duplicate does no work.
+2. Each item stores its own `_catalogVersion`, so an older event is marked as processed but cannot overwrite a newer item or evict its cache key.
 
-### Configuration
+Using an item version matters because an outlet snapshot contains many items. One item's high version must not reject a valid lower version for a different item.
 
-These environment variables control the cache:
+The relevant proof lives in [`DefaultMenuItemChangedEventHandlerTest`](src/test/java/com/vishesh/effectivemenu/catalog/event/application/DefaultMenuItemChangedEventHandlerTest.java) and [`MenuItemChangedEventApiEndToEndIntegrationTest`](src/test/java/com/vishesh/effectivemenu/catalog/event/infrastructure/MenuItemChangedEventApiEndToEndIntegrationTest.java).
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `EFFECTIVE_MENU_CACHE_ENABLED` | `true` | Enable or disable Redis reads/writes |
-| `EFFECTIVE_MENU_CACHE_TTL` | `60s` | Snapshot lifetime in Redis |
-| `EFFECTIVE_MENU_CACHE_KEY_PREFIX` | `effective-menu:outlet:` | Snapshot key prefix |
-| `EFFECTIVE_MENU_CACHE_LOCK_ENABLED` | `true` | Enable per-outlet refresh locking |
-| `EFFECTIVE_MENU_CACHE_LOCK_TTL` | `5s` | Maximum lock lifetime |
-| `EFFECTIVE_MENU_CACHE_LOCK_WAIT_TIMEOUT` | `2s` | Maximum time a waiter retries |
-| `EFFECTIVE_MENU_CACHE_LOCK_RETRY_INTERVAL` | `50ms` | Delay between lock attempts |
-| `SPRING_DATA_REDIS_HOST` | `127.0.0.1` | Redis host |
-| `SPRING_DATA_REDIS_PORT` | `6379` | Redis port |
-| `SPRING_DATA_REDIS_TIMEOUT` | `2s` | Redis command timeout |
+## The hard parts I chose to solve
 
-### Redis outage recovery
+### A new outlet needs a complete menu, not a price patch
 
-If Redis is unavailable, the service continues serving menus from PostgreSQL.
-Cache writes are best-effort, so a Redis outage may increase database reads but
-must not lose or change the read-model data. After Redis becomes healthy again,
-successful requests automatically repopulate the cache.
+A normal event such as "Burger price changed" assumes the outlet's snapshot already exists. A new outlet has no snapshot, so it needs a different event.
 
-Useful checks:
+[`MenuItemChangedKafkaConsumer`](src/main/java/com/vishesh/effectivemenu/catalog/event/infrastructure/MenuItemChangedKafkaConsumer.java) reads `eventType` before deserializing the payload. `OUTLET_MENU_INITIALIZED` is routed to [`DefaultOutletMenuInitializedEventHandler`](src/main/java/com/vishesh/effectivemenu/catalog/event/application/DefaultOutletMenuInitializedEventHandler.java); ordinary events go to the normal handler.
+
+The initialization handler creates the first snapshot from the complete menu, records the processed event, and evicts any old cache key. A duplicate initialization event does nothing. A differently identified initialization event that arrives late also does not replace an existing snapshot, because it could be older than later item changes.
+
+### A poison event should not freeze the consumer
+
+Bad JSON, a missing status, or an invalid enum should not be partly applied to a customer menu. The consumer fails the record normally, which lets Spring Kafka's error handler retry it.
+
+[`KafkaConsumerErrorConfiguration`](src/main/java/com/vishesh/effectivemenu/config/KafkaConsumerErrorConfiguration.java) gives a record one original attempt plus four retries with a one-second delay. If all five attempts fail, [`KafkaDeadLetterConfiguration`](src/main/java/com/vishesh/effectivemenu/config/KafkaDeadLetterConfiguration.java) sends it to the configured dead-letter topic and records a metric.
+
+That is a containment mechanism, not automatic repair. A dead-letter record still needs an operator to inspect it and decide what a correct replay means.
+
+### Redis should make the common case quicker, never decide correctness
+
+[`EffectiveMenuSnapshotService`](src/main/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuSnapshotService.java) first looks in Redis. On a cache miss, corrupt cache entry, or Redis failure, it falls back to the durable PostgreSQL snapshot and tries to refill the cache.
+
+[`EffectiveMenuCache`](src/main/java/com/vishesh/effectivemenu/snapshot/cache/EffectiveMenuCache.java) also provides a short per-outlet Redis lock. The lock owner rebuilds a missed cache entry while other requests recheck the cache. It is best-effort coordination, not a distributed correctness guarantee: when Redis itself is unavailable, requests may still fall back to PostgreSQL.
+
+This behaviour is covered by [`EffectiveMenuSnapshotServiceTest`](src/test/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuSnapshotServiceTest.java) and [`EffectiveMenuCacheRedisIntegrationTest`](src/test/java/com/vishesh/effectivemenu/snapshot/cache/EffectiveMenuCacheRedisIntegrationTest.java). The concurrency proof is a focused unit test, not a production-load benchmark.
+
+### A cache entry cannot be the clock
+
+Consider a burger available between 11:00 and 14:00. A cached snapshot written at 13:59 is still structurally valid at 14:01, but the burger should no longer be orderable.
+
+The service keeps schedule and seasonal metadata in its stored snapshot, makes a safe copy on every customer request, and evaluates it with [`WeeklyScheduleEvaluator`](src/main/java/com/vishesh/effectivemenu/snapshot/schedule/WeeklyScheduleEvaluator.java), [`EffectiveScheduleResolver`](src/main/java/com/vishesh/effectivemenu/snapshot/schedule/EffectiveScheduleResolver.java), and [`SeasonalAvailabilityEvaluator`](src/main/java/com/vishesh/effectivemenu/snapshot/schedule/SeasonalAvailabilityEvaluator.java). This happens even when the snapshot came from Redis.
+
+An inactive schedule or season leaves an otherwise visible item in the response with `availability: false`. Cache TTL is therefore not used as a business scheduler.
+
+### A bundle is only as sellable as its required children
+
+Bundle state is carried in the materialized menu. At customer-read time, the service also checks the current state of required children:
+
+- a required child that is unavailable leaves the bundle visible but unavailable;
+- a required child that is hidden, draft, or archived removes the parent bundle from the customer response.
+
+The recursive evaluation defends against malformed cyclic stored JSON. See the bundle cases in [`EffectiveMenuSnapshotServiceTest`](src/test/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuSnapshotServiceTest.java) and [`MenuItemChangedEventApiEndToEndIntegrationTest`](src/test/java/com/vishesh/effectivemenu/catalog/event/infrastructure/MenuItemChangedEventApiEndToEndIntegrationTest.java).
+
+## What a customer sees
+
+| Stored state | Customer response |
+|---|---|
+| Active and visible | Item is shown. |
+| Explicitly unavailable | Item remains visible, marked unavailable. |
+| Outside active weekly/seasonal range | Item remains visible, marked unavailable. |
+| Hidden or draft | Item is not shown. |
+| Archived | Item is not shown. |
+| Required bundle child unavailable | Parent bundle is visible but unavailable. |
+| Required bundle child hidden/draft/archived | Parent bundle is not shown. |
+
+The read service removes internal fields such as item versions, schedule metadata, seasonal metadata, and bundle eligibility metadata before returning the customer response.
+
+## Evidence in the codebase
+
+| Question | Starting point |
+|---|---|
+| How are normal and onboarding events routed? | [`MenuItemChangedKafkaConsumerTest`](src/test/java/com/vishesh/effectivemenu/catalog/event/infrastructure/MenuItemChangedKafkaConsumerTest.java) |
+| What prevents stale or duplicate changes? | [`DefaultMenuItemChangedEventHandlerTest`](src/test/java/com/vishesh/effectivemenu/catalog/event/application/DefaultMenuItemChangedEventHandlerTest.java) |
+| Does first-time outlet initialization work? | [`DefaultOutletMenuInitializedEventHandlerTest`](src/test/java/com/vishesh/effectivemenu/catalog/event/application/DefaultOutletMenuInitializedEventHandlerTest.java) |
+| What happens to malformed Kafka input? | [`KafkaRetryDlqIntegrationTest`](src/test/java/com/vishesh/effectivemenu/config/KafkaRetryDlqIntegrationTest.java) and [`MenuItemChangedPoisonEventPostgresKafkaIntegrationTest`](src/test/java/com/vishesh/effectivemenu/catalog/event/infrastructure/MenuItemChangedPoisonEventPostgresKafkaIntegrationTest.java) |
+| Do events reach the persisted menu and customer API? | [`MenuItemChangedEventApiEndToEndIntegrationTest`](src/test/java/com/vishesh/effectivemenu/catalog/event/infrastructure/MenuItemChangedEventApiEndToEndIntegrationTest.java) |
+| Do schedules, seasons, and inherited windows evaluate correctly? | [`snapshot/schedule`](src/test/java/com/vishesh/effectivemenu/snapshot/schedule) |
+
+## Run it locally
+
+Requirements: Java 21, Maven, and Docker Desktop.
 
 ```powershell
-Invoke-RestMethod http://localhost:8081/actuator/health
-Invoke-RestMethod http://localhost:8081/actuator/effective-menu
-docker exec -it <redis-container> redis-cli keys "effective-menu:*"
+cd effective-menu-service
+mvn test
 ```
 
-The operational endpoint exposes cache hits, misses, read failures, writes,
-write failures, evictions, and eviction failures. A growing failure count means
-Redis needs investigation; a growing miss count alone is expected after expiry
-or an event-driven eviction.
-
-### Health and readiness
+Start the complete local environment from the sibling integration repository:
 
 ```powershell
-Invoke-RestMethod http://localhost:8081/actuator/health/liveness
-Invoke-RestMethod http://localhost:8081/actuator/health/readiness
-Invoke-RestMethod http://localhost:8081/actuator/health
+cd ..\deliveryhero-platform-integration
+docker compose up -d --build
+curl.exe -s http://localhost:8081/actuator/health/readiness
+curl.exe -s http://localhost:8081/api/v1/outlets/1/menu
 ```
 
-Liveness means the Java process is alive. Readiness includes PostgreSQL and Kafka;
-either dependency being unavailable makes readiness `DOWN`. Redis is intentionally
-not a readiness dependency because customer reads fall back to PostgreSQL when Redis
-is unavailable.
+The [Dockerfile](Dockerfile) builds the application image. Flyway migrations live in [`src/main/resources/db/migration`](src/main/resources/db/migration); the service owns both `effective_menu_snapshot` and `processed_event`.
 
-The custom `kafkaHealthIndicator` checks broker metadata using the configured
-`spring.kafka.bootstrap-servers` address. The Docker Compose value is `kafka:19092`;
-the host-run default is `localhost:9092`.
+## Running and observing it
 
-### Failure recovery commands
-
-From `deliveryhero-platform-integration`:
-
-```powershell
-docker compose stop kafka
-docker compose start kafka
-docker compose stop redis
-docker compose start redis
-docker compose ps
-```
-
-After restarting Kafka, wait for its health check before expecting readiness to return
-to `UP`. After restarting Redis, the next customer request repopulates the cache from
-PostgreSQL.
-
-### Local cache benchmark
-
-Run the benchmark with Redis available through Docker:
-
-```powershell
-mvn -Dtest=EffectiveMenuCacheBenchmarkTest test
-```
-
-The test prints approximate timings for a Redis hit, Redis miss, the complete
-PostgreSQL fallback path, and one Redis-unavailable fallback sample. It warms up
-the JVM before measuring and uses assertions only for correctness. Timing values
-are machine-specific and should be recorded as local comparison evidence, not
- as a production capacity guarantee.
-
-### Scheduled availability handling
-
-The consumer receives schedule windows and the outlet timezone with the versioned
-menu-item event. It uses an outlet weekday override first and otherwise inherits the
-base schedule, then evaluates the current local day/time. Outside every active
-window it stores `availability=false` while preserving visibility; archived items
-remain absent. After saving a newer snapshot it evicts only that outlet's Redis key.
-
-### Seasonal availability handling
-
-Seasonal metadata is stored internally with the snapshot after a Kafka event. Every
-customer read evaluates `[startDate, endDate)` in the outlet timezone, then removes
-that internal metadata from the response. Redis remains only a cache.
-
-### Bundle handling
-
-Catalog publishes `BUNDLE_CONFIGURATION_CHANGED` with a complete replacement tree for
-the changed root bundle. Effective Menu replaces—not merges—the stored
-`bundleChildren` array, so a child removed in Catalog cannot survive in a customer
-response. A customer-facing child contains only `id`, `name`, `quantity`, and nested
-`bundleChildren` when applicable; child prices are never added to the bundle's fixed
-price.
-
-Every required child affects its parent: an unavailable child makes the bundle visible
-but unavailable, while a draft, hidden, or archived child removes the bundle from the
-customer response. At read time, the service also uses a child's current top-level
-schedule and seasonal state, so a time boundary remains correct without waiting for a
-new Kafka event. Internal eligibility metadata is removed before the response is sent.
-
-Each top-level item also carries an internal last-applied Catalog version. This prevents
-an unrelated, older item version from making a newly created bundle look stale: for
-example, `Fries` may be at version 10 while a new `Burger Meal` legitimately starts at
-version 1. A complete bundle event can therefore materialize the new root safely; the
-internal version is removed before the customer response is sent.
+- Readiness requires the application readiness state, PostgreSQL, and Kafka. Redis is intentionally excluded because it is not the source of truth.
+- Liveness is separate from dependency readiness.
+- `/actuator/effective-menu` exposes processed, duplicate, stale, consumer-failure, DLQ, cache hit/miss/failure/eviction, and propagation-lag values.
+- [`KafkaHealthIndicator`](src/main/java/com/vishesh/effectivemenu/monitoring/KafkaHealthIndicator.java) checks broker metadata, so readiness tests broker reachability rather than only a configured host string.

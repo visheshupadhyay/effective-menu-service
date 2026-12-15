@@ -12,40 +12,39 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+/** Database row recording one successfully processed event ID. */
 @Entity
 @Table(name = "processed_event")
-/** Database row recording one successfully processed event ID. */
 public class ProcessedEventEntity {
-    @Id
-    @Column(name = "event_id", nullable = false, updatable = false)
-    private UUID eventId;
+	@Id
+	@Column(name = "event_id", nullable = false, updatable = false)
+	private UUID eventId;
 
-    @Column(name = "processed_at", nullable = false)
-    private Instant processedAt;
+	@Column(name = "processed_at", nullable = false)
+	private Instant processedAt;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "event_type", nullable = false, length = 100)
-    private CatalogEventType eventType;
+	@Enumerated(EnumType.STRING)
+	@Column(name = "event_type", nullable = false, length = 100)
+	private CatalogEventType eventType;
 
-    protected ProcessedEventEntity() {
-       
-    }
+	protected ProcessedEventEntity() {
+	}
 
-    public ProcessedEventEntity(UUID eventId, CatalogEventType eventType, Instant processedAt) {
-        this.eventId = eventId;
-        this.eventType = eventType;
-        this.processedAt = processedAt;
-    }
+	public ProcessedEventEntity(UUID eventId, CatalogEventType eventType, Instant processedAt) {
+		this.eventId = eventId;
+		this.eventType = eventType;
+		this.processedAt = processedAt;
+	}
 
-    public UUID getEventId() {
-        return eventId;
-    }
+	public UUID getEventId() {
+		return eventId;
+	}
 
-    public Instant getProcessedAt() {
-        return processedAt;
-    }
+	public Instant getProcessedAt() {
+		return processedAt;
+	}
 
-    public CatalogEventType getEventType() {
-        return eventType;
-    }
+	public CatalogEventType getEventType() {
+		return eventType;
+	}
 }

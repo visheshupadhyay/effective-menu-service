@@ -11,22 +11,22 @@ import org.testcontainers.utility.DockerImageName;
 
 @Testcontainers
 class KafkaHealthIndicatorTest {
+	private static final String UNREACHABLE_BOOTSTRAP_SERVER = "127.0.0.1:1";
 
-    @Container
-    static final KafkaContainer KAFKA = new KafkaContainer(
-            DockerImageName.parse("apache/kafka:3.9.1"));
+	@Container
+	static final KafkaContainer KAFKA = new KafkaContainer(DockerImageName.parse("apache/kafka:3.9.1"));
 
-    @Test
-    void health_whenKafkaIsReachable_returnsUp() {
-        KafkaHealthIndicator indicator = new KafkaHealthIndicator(KAFKA.getBootstrapServers());
+	@Test
+	void health_whenKafkaIsReachable_returnsUp() {
+		KafkaHealthIndicator indicator = new KafkaHealthIndicator(KAFKA.getBootstrapServers());
 
-        assertEquals(Status.UP, indicator.health().getStatus());
-    }
+		assertEquals(Status.UP, indicator.health().getStatus());
+	}
 
-    @Test
-    void health_whenKafkaIsUnavailable_returnsDown() {
-        KafkaHealthIndicator indicator = new KafkaHealthIndicator("127.0.0.1:1");
+	@Test
+	void health_whenKafkaIsUnavailable_returnsDown() {
+		KafkaHealthIndicator indicator = new KafkaHealthIndicator(UNREACHABLE_BOOTSTRAP_SERVER);
 
-        assertEquals(Status.DOWN, indicator.health().getStatus());
-    }
+		assertEquals(Status.DOWN, indicator.health().getStatus());
+	}
 }

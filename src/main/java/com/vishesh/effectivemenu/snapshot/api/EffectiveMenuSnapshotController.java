@@ -13,23 +13,19 @@ import com.vishesh.effectivemenu.snapshot.domain.EffectiveMenuSnapshot;
 @RestController
 @RequestMapping("/api/v1/outlets")
 public class EffectiveMenuSnapshotController {
-    private final EffectiveMenuSnapshotService service;
+	private final EffectiveMenuSnapshotService service;
 
-    public EffectiveMenuSnapshotController(EffectiveMenuSnapshotService service) {
-        this.service = service;
-    }
+	public EffectiveMenuSnapshotController(EffectiveMenuSnapshotService service) {
+		this.service = service;
+	}
 
-    @GetMapping("/{outletId}/menu")
-    public ResponseEntity<EffectiveMenuSnapshotResponse> getEffectiveMenuSnapshot(@PathVariable Long outletId) {
-        EffectiveMenuSnapshot snapshot = service.getCustomerSnapshot(outletId);
-        var response = new EffectiveMenuSnapshotResponse(
-                snapshot.getOutletId(),
-                snapshot.getSnapshotVersion(),
-                snapshot.getEffectiveMenu(),
-                snapshot.getCalculatedAt(),
-                snapshot.getUpdatedAt());
+	@GetMapping("/{outletId}/menu")
+	public ResponseEntity<EffectiveMenuSnapshotResponse> getEffectiveMenuSnapshot(@PathVariable Long outletId) {
+		EffectiveMenuSnapshot snapshot = service.getCustomerSnapshot(outletId);
+		var response = new EffectiveMenuSnapshotResponse(snapshot.getOutletId(), snapshot.getSnapshotVersion(),
+				snapshot.getEffectiveMenu(), snapshot.getCalculatedAt(), snapshot.getUpdatedAt());
 
-        return ResponseEntity.ok(response);
-    } 
+		return ResponseEntity.ok(response);
+	}
 
 }

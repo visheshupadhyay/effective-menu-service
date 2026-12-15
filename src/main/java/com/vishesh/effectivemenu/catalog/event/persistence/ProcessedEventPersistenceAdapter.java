@@ -7,37 +7,36 @@ import com.vishesh.effectivemenu.catalog.event.CatalogEventType;
 import com.vishesh.effectivemenu.catalog.event.application.ProcessedEventRepository;
 import org.springframework.stereotype.Repository;
 
-@Repository("processedEventPersistenceAdapter")
 /** Converts processed-event domain calls into database operations. */
+@Repository("processedEventPersistenceAdapter")
 public class ProcessedEventPersistenceAdapter implements ProcessedEventRepository {
 
-    private final ProcessedEventJpaRepository repository;
+	private final ProcessedEventJpaRepository repository;
 
-    public ProcessedEventPersistenceAdapter(ProcessedEventJpaRepository repository) {
-        this.repository = repository;
-    }
+	public ProcessedEventPersistenceAdapter(ProcessedEventJpaRepository repository) {
+		this.repository = repository;
+	}
 
-    @Override
-    public boolean exists(UUID eventId) {
-        if (eventId == null) {
-            throw new IllegalArgumentException("Event ID cannot be null");
-        }
-        return repository.existsById(eventId);
-    }
+	@Override
+	public boolean exists(UUID eventId) {
+		if (eventId == null) {
+			throw new IllegalArgumentException("Event ID cannot be null");
+		}
+		return repository.existsById(eventId);
+	}
 
-    @Override
-    public void save(UUID eventId, CatalogEventType eventType, Instant processedAt) {
-        if (eventId == null) {
-            throw new IllegalArgumentException("Event ID cannot be null");
-        }
-        if (eventType == null) {
-            throw new IllegalArgumentException("Event type cannot be null");
-        }
-        if (processedAt == null) {
-            throw new IllegalArgumentException("Processed timestamp cannot be null");
-        }
+	@Override
+	public void save(UUID eventId, CatalogEventType eventType, Instant processedAt) {
+		if (eventId == null) {
+			throw new IllegalArgumentException("Event ID cannot be null");
+		}
+		if (eventType == null) {
+			throw new IllegalArgumentException("Event type cannot be null");
+		}
+		if (processedAt == null) {
+			throw new IllegalArgumentException("Processed timestamp cannot be null");
+		}
 
-        ProcessedEventEntity entity = new ProcessedEventEntity(eventId, eventType, processedAt);
-        repository.save(entity);
-    }
+		repository.save(new ProcessedEventEntity(eventId, eventType, processedAt));
+	}
 }

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -42,163 +43,147 @@ import com.vishesh.effectivemenu.monitoring.EffectiveMenuOperationalMetrics;
 
 @Testcontainers
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = {
-    KafkaRetryDlqIntegrationTest.KafkaTestConfiguration.class,
-    KafkaConsumerErrorConfiguration.class,
-    KafkaDeadLetterConfiguration.class
-})
+@ContextConfiguration(classes = {KafkaRetryDlqIntegrationTest.KafkaTestConfiguration.class,
+		KafkaConsumerErrorConfiguration.class, KafkaDeadLetterConfiguration.class})
 class KafkaRetryDlqIntegrationTest {
 
-    private static final String SOURCE_TOPIC = "test-menu-item-changed";
-    private static final String DLQ_TOPIC = SOURCE_TOPIC + ".DLT";
+	private static final String SOURCE_TOPIC = "test-menu-item-changed";
+	private static final String DLQ_TOPIC = SOURCE_TOPIC + ".DLT";
 
-    @Container
-    static final KafkaContainer KAFKA = new KafkaContainer(
-            DockerImageName.parse("apache/kafka:3.8.0"));
+	@Container
+	static final KafkaContainer KAFKA = new KafkaContainer(DockerImageName.parse("apache/kafka:3.8.0"));
 
-    @DynamicPropertySource
-    static void kafkaProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
-        registry.add("app.kafka.menu-item-changed-dlt", () -> DLQ_TOPIC);
-    }
+	@DynamicPropertySource
+	static void kafkaProperties(DynamicPropertyRegistry registry) {
+		registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
+		registry.add("app.kafka.menu-item-changed-dlt", () -> DLQ_TOPIC);
+	}
 
-    @Autowired
-    KafkaTemplate<String, Object> kafkaTemplate;
+	@Autowired
+	KafkaTemplate<String, Object> kafkaTemplate;
 
-    @Autowired
-    ConsumerFactory<String, String> consumerFactory;
+	@Autowired
+	ConsumerFactory<String, String> consumerFactory;
 
-    @Test
-    void failingListenerRecordIsRetriedAndPublishedToDlq() {
-        String key = "item-701-" + UUID.randomUUID();
+	@Test
+	void failingListenerRecordIsRetriedAndPublishedToDlq() {
+		String key = "item-701-" + UUID.randomUUID();
 
-        kafkaTemplate.send(SOURCE_TOPIC, key, "test-payload").join();
-        kafkaTemplate.flush();
+		kafkaTemplate.send(SOURCE_TOPIC, key, "test-payload").join();
+		kafkaTemplate.flush();
 
-        try (Consumer<String, String> consumer = consumerFactory.createConsumer(
-                "dlq-verification-" + UUID.randomUUID(), "dlq-test")) {
-            consumer.subscribe(java.util.List.of(DLQ_TOPIC));
+		ConsumerRecord<String, String> dlqRecord = awaitDlqRecord("dlq-verification-", key,
+				"The failed record should reach the DLQ");
 
-            long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
-            ConsumerRecord<String, String> dlqRecord = null;
+		assertEquals(key, dlqRecord.key());
+		assertEquals("test-payload", dlqRecord.value());
+	}
 
-            while (System.nanoTime() < deadline && dlqRecord == null) {
-                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(250))) {
-                    if (key.equals(record.key())) {
-                        dlqRecord = record;
-                        break;
-                    }
-                }
-            }
+	@Test
+	void invalidEventIsRetriedAndPublishedToDlq() {
+		String key = "invalid-item-" + UUID.randomUUID();
+		// This payload is deliberately invalid: itemId must be positive.
+		String invalidPayload = """
+				{
+				  "eventId": "%s",
+				  "eventType": "MENU_ITEM_CHANGED",
+				  "itemId": 0,
+				  "restaurantChainId": 101,
+				  "aggregateVersion": 5,
+				  "price": 12.00,
+				  "availability": true,
+				  "visibility": true
+				}
+				""".formatted(UUID.randomUUID());
 
-            assertNotNull(dlqRecord, "The failed record should reach the DLQ");
-            assertEquals(key, dlqRecord.key());
-            assertEquals("test-payload", dlqRecord.value());
-        }
-    }
+		kafkaTemplate.send(SOURCE_TOPIC, key, invalidPayload).join();
+		kafkaTemplate.flush();
 
-    @Test
-    void invalidEventIsRetriedAndPublishedToDlq() {
-        String key = "invalid-item-" + UUID.randomUUID();
-        // This payload is deliberately invalid: itemId must be positive.
-        String invalidPayload = """
-                {
-                  "eventId": "%s",
-                  "eventType": "MENU_ITEM_CHANGED",
-                  "itemId": 0,
-                  "restaurantChainId": 101,
-                  "aggregateVersion": 5,
-                  "price": 12.00,
-                  "availability": true,
-                  "visibility": true
-                }
-                """.formatted(UUID.randomUUID());
+		ConsumerRecord<String, String> dlqRecord = awaitDlqRecord("invalid-event-dlq-verification-", key,
+				"The invalid event should reach the DLQ");
 
-        kafkaTemplate.send(SOURCE_TOPIC, key, invalidPayload).join();
-        kafkaTemplate.flush();
+		assertEquals(key, dlqRecord.key());
+		assertEquals(invalidPayload, dlqRecord.value());
+		assertTrue(dlqRecord.value().contains("\"itemId\": 0"));
+	}
 
-        try (Consumer<String, String> consumer = consumerFactory.createConsumer(
-                "invalid-event-dlq-verification-" + UUID.randomUUID(), "dlq-test")) {
-            consumer.subscribe(java.util.List.of(DLQ_TOPIC));
+	private ConsumerRecord<String, String> awaitDlqRecord(String consumerGroupPrefix, String expectedKey,
+			String missingRecordMessage) {
+		try (Consumer<String, String> consumer = consumerFactory.createConsumer(consumerGroupPrefix + UUID.randomUUID(),
+				"dlq-test")) {
+			consumer.subscribe(List.of(DLQ_TOPIC));
 
-            long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
-            ConsumerRecord<String, String> dlqRecord = null;
+			long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+			ConsumerRecord<String, String> matchingRecord = null;
+			while (System.nanoTime() < deadline && matchingRecord == null) {
+				for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(250))) {
+					if (expectedKey.equals(record.key())) {
+						matchingRecord = record;
+						break;
+					}
+				}
+			}
 
-            while (System.nanoTime() < deadline && dlqRecord == null) {
-                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(250))) {
-                    if (key.equals(record.key())) {
-                        dlqRecord = record;
-                        break;
-                    }
-                }
-            }
+			assertNotNull(matchingRecord, missingRecordMessage);
+			return matchingRecord;
+		}
+	}
 
-            assertNotNull(dlqRecord, "The invalid event should reach the DLQ");
-            assertEquals(key, dlqRecord.key());
-            assertEquals(invalidPayload, dlqRecord.value());
-            assertTrue(dlqRecord.value().contains("\"itemId\": 0"));
-        }
-    }
+	@EnableKafka
+	@TestConfiguration(proxyBeanMethods = false)
+	@Import({KafkaConsumerErrorConfiguration.class, KafkaDeadLetterConfiguration.class})
+	static class KafkaTestConfiguration {
 
-    @EnableKafka
-    @TestConfiguration(proxyBeanMethods = false)
-    @Import({KafkaConsumerErrorConfiguration.class, KafkaDeadLetterConfiguration.class})
-    static class KafkaTestConfiguration {
+		@Bean
+		ProducerFactory<String, Object> producerFactory() {
+			Map<String, Object> properties = new HashMap<>();
+			properties.put("bootstrap.servers", KAFKA.getBootstrapServers());
+			properties.put("key.serializer", StringSerializer.class);
+			properties.put("value.serializer", StringSerializer.class);
+			return new DefaultKafkaProducerFactory<>(properties);
+		}
 
-        @Bean
-        ProducerFactory<String, Object> producerFactory() {
-            Map<String, Object> properties = new HashMap<>();
-            properties.put("bootstrap.servers", KAFKA.getBootstrapServers());
-            properties.put("key.serializer", StringSerializer.class);
-            properties.put("value.serializer", StringSerializer.class);
-            return new DefaultKafkaProducerFactory<>(properties);
-        }
+		@Bean
+		KafkaTemplate<String, Object> kafkaTemplate(ProducerFactory<String, Object> producerFactory) {
+			return new KafkaTemplate<>(producerFactory);
+		}
 
-        @Bean
-        KafkaTemplate<String, Object> kafkaTemplate(ProducerFactory<String, Object> producerFactory) {
-            return new KafkaTemplate<>(producerFactory);
-        }
+		@Bean
+		EffectiveMenuOperationalMetrics effectiveMenuOperationalMetrics() {
+			return new EffectiveMenuOperationalMetrics();
+		}
 
-        @Bean
-        EffectiveMenuOperationalMetrics effectiveMenuOperationalMetrics() {
-            return new EffectiveMenuOperationalMetrics();
-        }
+		@Bean
+		ConsumerFactory<String, String> consumerFactory() {
+			Map<String, Object> properties = new HashMap<>();
+			properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
+			properties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+			properties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+			properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+			properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+			return new DefaultKafkaConsumerFactory<>(properties);
+		}
 
-        @Bean
-        ConsumerFactory<String, String> consumerFactory() {
-            Map<String, Object> properties = new HashMap<>();
-            properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
-            properties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-            properties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-            properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
-            properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
-            return new DefaultKafkaConsumerFactory<>(properties);
-        }
+		@Bean
+		ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
+				ConsumerFactory<String, String> consumerFactory, DefaultErrorHandler errorHandler) {
+			ConcurrentKafkaListenerContainerFactory<String, String> factory = new ConcurrentKafkaListenerContainerFactory<>();
+			factory.setConsumerFactory(consumerFactory);
+			factory.setCommonErrorHandler(errorHandler);
+			return factory;
+		}
 
-        @Bean
-        ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
-                ConsumerFactory<String, String> consumerFactory,
-                DefaultErrorHandler errorHandler) {
-            ConcurrentKafkaListenerContainerFactory<String, String> factory =
-                    new ConcurrentKafkaListenerContainerFactory<>();
-            factory.setConsumerFactory(consumerFactory);
-            factory.setCommonErrorHandler(errorHandler);
-            return factory;
-        }
+		@Bean
+		FailingListener failingListener() {
+			return new FailingListener();
+		}
+	}
 
-        @Bean
-        FailingListener failingListener() {
-            return new FailingListener();
-        }
-    }
+	static class FailingListener {
 
-
-
-    static class FailingListener {
-
-        @KafkaListener(topics = SOURCE_TOPIC, groupId = "failing-test-consumer")
-        void alwaysFails(String payload) {
-            throw new IllegalStateException("intentional test failure");
-        }
-    }
+		@KafkaListener(topics = SOURCE_TOPIC, groupId = "failing-test-consumer")
+		void alwaysFails(String payload) {
+			throw new IllegalStateException("intentional test failure");
+		}
+	}
 }
