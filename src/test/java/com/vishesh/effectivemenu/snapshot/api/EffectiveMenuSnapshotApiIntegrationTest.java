@@ -27,42 +27,37 @@ import tools.jackson.databind.ObjectMapper;
 @TestPropertySource(properties = "app.effective-menu-cache.enabled=false")
 class EffectiveMenuSnapshotApiIntegrationTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+	@Autowired
+	private MockMvc mockMvc;
 
-    @Autowired
-    private EffectiveMenuSnapshotJpaRepository repository;
+	@Autowired
+	private EffectiveMenuSnapshotJpaRepository repository;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+	private final ObjectMapper objectMapper = new ObjectMapper();
 
-    @BeforeEach
-    void cleanDatabase() {
-        repository.deleteAll();
-    }
+	@BeforeEach
+	void cleanDatabase() {
+		repository.deleteAll();
+	}
 
-    @Test
-    void getMenu_whenSnapshotExists_returnsPersistedSnapshot() throws Exception {
-        Instant timestamp = Instant.parse("2026-01-01T00:00:00Z");
-        var menu = objectMapper.readTree(
-                "{\"items\":[{\"id\":101,\"name\":\"Burger\",\"price\":12.00}]}" );
+	@Test
+	void getMenu_whenSnapshotExists_returnsPersistedSnapshot() throws Exception {
+		Instant timestamp = Instant.parse("2026-01-01T00:00:00Z");
+		var menu = objectMapper.readTree("{\"items\":[{\"id\":101,\"name\":\"Burger\",\"price\":12.00}]}");
 
-        repository.save(new EffectiveMenuSnapshotEntity(501L, 7L, menu, timestamp, timestamp));
+		repository.save(new EffectiveMenuSnapshotEntity(501L, 7L, menu, timestamp, timestamp));
 
-        mockMvc.perform(get("/api/v1/outlets/501/menu"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.outletId").value(501))
-                .andExpect(jsonPath("$.snapshotVersion").value(7))
-                .andExpect(jsonPath("$.effectiveMenu.items[0].id").value(101))
-                .andExpect(jsonPath("$.effectiveMenu.items[0].price").value(12.0));
-    }
+		mockMvc.perform(get("/api/v1/outlets/501/menu")).andExpect(status().isOk())
+				.andExpect(jsonPath("$.outletId").value(501)).andExpect(jsonPath("$.snapshotVersion").value(7))
+				.andExpect(jsonPath("$.effectiveMenu.items[0].id").value(101))
+				.andExpect(jsonPath("$.effectiveMenu.items[0].price").value(12.0));
+	}
 
-    @Test
-    void getMenu_whenSnapshotDoesNotExist_returns503() throws Exception {
-        mockMvc.perform(get("/api/v1/outlets/999/menu"))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.status").value(503))
-                .andExpect(jsonPath("$.message")
-                        .value("Effective menu is not available for outlet 999"))
-                .andExpect(jsonPath("$.path").value("/api/v1/outlets/999/menu"));
-    }
+	@Test
+	void getMenu_whenSnapshotDoesNotExist_returns503() throws Exception {
+		mockMvc.perform(get("/api/v1/outlets/999/menu")).andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.status").value(503))
+				.andExpect(jsonPath("$.message").value("Effective menu is not available for outlet 999"))
+				.andExpect(jsonPath("$.path").value("/api/v1/outlets/999/menu"));
+	}
 }

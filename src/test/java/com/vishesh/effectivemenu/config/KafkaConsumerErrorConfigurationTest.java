@@ -20,50 +20,45 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import com.vishesh.effectivemenu.monitoring.EffectiveMenuOperationalMetrics;
 
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = {
-        KafkaConsumerErrorConfiguration.class,
-        KafkaDeadLetterConfiguration.class,
-        KafkaConsumerErrorConfigurationTest.TestBeans.class
-})
-@TestPropertySource(properties =
-        "app.kafka.menu-item-changed-dlt=test-menu-item-changed.DLT")
-public class KafkaConsumerErrorConfigurationTest {
+@ContextConfiguration(classes = {KafkaConsumerErrorConfiguration.class, KafkaDeadLetterConfiguration.class,
+		KafkaConsumerErrorConfigurationTest.TestBeans.class})
+@TestPropertySource(properties = "app.kafka.menu-item-changed-dlt=test-menu-item-changed.DLT")
+class KafkaConsumerErrorConfigurationTest {
 
-    @Autowired
-    DefaultErrorHandler errorHandler;
+	@Autowired
+	private DefaultErrorHandler errorHandler;
 
-    @Autowired
-    DeadLetterPublishingRecoverer recoverer;
+	@Autowired
+	private DeadLetterPublishingRecoverer recoverer;
 
-    @Autowired
-    ApplicationContext applicationContext;
+	@Autowired
+	private ApplicationContext applicationContext;
 
-    @Test
-    void createsKafkaErrorHandlingBeans() {
-        assertNotNull(errorHandler);
-        assertNotNull(recoverer);
-    }
+	@Test
+	void createsKafkaErrorHandlingBeans() {
+		assertNotNull(errorHandler);
+		assertNotNull(recoverer);
+	}
 
-    @Test
-    void registersKafkaTemplateAsDependencyForDeadLetterRecoverer() {
-        KafkaTemplate<String, Object> kafkaTemplate =
-                applicationContext.getBean(KafkaTemplate.class);
+	@Test
+	void registersKafkaTemplateAsDependencyForDeadLetterRecoverer() {
+		KafkaTemplate<String, Object> kafkaTemplate = applicationContext.getBean(KafkaTemplate.class);
 
-        assertNotNull(kafkaTemplate);
-        assertSame(recoverer, applicationContext.getBean(DeadLetterPublishingRecoverer.class));
-    }
+		assertNotNull(kafkaTemplate);
+		assertSame(recoverer, applicationContext.getBean(DeadLetterPublishingRecoverer.class));
+	}
 
-    @TestConfiguration
-    static class TestBeans {
+	@TestConfiguration
+	static class TestBeans {
 
-        @Bean
-        KafkaTemplate<String, Object> kafkaTemplate() {
-            return mock(KafkaTemplate.class);
-        }
+		@Bean
+		KafkaTemplate<String, Object> kafkaTemplate() {
+			return mock(KafkaTemplate.class);
+		}
 
-        @Bean
-        EffectiveMenuOperationalMetrics effectiveMenuOperationalMetrics() {
-            return new EffectiveMenuOperationalMetrics();
-        }
-    }
+		@Bean
+		EffectiveMenuOperationalMetrics effectiveMenuOperationalMetrics() {
+			return new EffectiveMenuOperationalMetrics();
+		}
+	}
 }

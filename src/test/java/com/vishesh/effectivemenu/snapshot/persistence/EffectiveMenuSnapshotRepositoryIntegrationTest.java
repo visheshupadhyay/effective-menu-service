@@ -20,31 +20,31 @@ import tools.jackson.databind.ObjectMapper;
 @Import(TestcontainersConfiguration.class)
 class EffectiveMenuSnapshotRepositoryIntegrationTest {
 
-    @Autowired
-    private EffectiveMenuSnapshotJpaRepository repository;
+	@Autowired
+	private EffectiveMenuSnapshotJpaRepository repository;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+	private final ObjectMapper objectMapper = new ObjectMapper();
 
-    @BeforeEach
-    void cleanDatabase() {
-        repository.deleteAll();
-    }
+	@BeforeEach
+	void cleanDatabase() {
+		repository.deleteAll();
+	}
 
-    @Test
-    void saveAndReload_preservesJsonbMenu() throws Exception {
-        var menu = objectMapper.readTree("{\"items\":[{\"id\":101,\"name\":\"Burger\",\"price\":12.00}]}");
-        Instant calculatedAt = Instant.parse("2026-01-01T00:00:00Z");
-        Instant updatedAt = Instant.parse("2026-01-01T00:01:00Z");
+	@Test
+	void saveAndReload_preservesJsonbMenu() throws Exception {
+		var menu = objectMapper.readTree("{\"items\":[{\"id\":101,\"name\":\"Burger\",\"price\":12.00}]}");
+		Instant calculatedAt = Instant.parse("2026-01-01T00:00:00Z");
+		Instant updatedAt = Instant.parse("2026-01-01T00:01:00Z");
 
-        repository.save(new EffectiveMenuSnapshotEntity(501L, 7L, menu, calculatedAt, updatedAt));
+		repository.save(new EffectiveMenuSnapshotEntity(501L, 7L, menu, calculatedAt, updatedAt));
 
-        Optional<EffectiveMenuSnapshotEntity> reloaded = repository.findById(501L);
+		Optional<EffectiveMenuSnapshotEntity> reloaded = repository.findById(501L);
 
-        assertTrue(reloaded.isPresent());
-        assertEquals(501L, reloaded.get().getOutletId());
-        assertEquals(7L, reloaded.get().getSnapshotVersion());
-        assertEquals(menu, reloaded.get().getEffectiveMenu());
-        assertEquals(calculatedAt, reloaded.get().getCalculatedAt());
-        assertEquals(updatedAt, reloaded.get().getUpdatedAt());
-    }
+		assertTrue(reloaded.isPresent());
+		assertEquals(501L, reloaded.get().getOutletId());
+		assertEquals(7L, reloaded.get().getSnapshotVersion());
+		assertEquals(menu, reloaded.get().getEffectiveMenu());
+		assertEquals(calculatedAt, reloaded.get().getCalculatedAt());
+		assertEquals(updatedAt, reloaded.get().getUpdatedAt());
+	}
 }

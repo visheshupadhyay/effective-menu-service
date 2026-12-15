@@ -7,9 +7,7 @@ import com.vishesh.effectivemenu.catalog.event.CatalogEventType;
 
 /** Stores event IDs so duplicate Kafka deliveries can be ignored. */
 public interface ProcessedEventRepository {
-    boolean exists(UUID eventId);
+	boolean exists(UUID eventId);
 
-    void save(UUID eventId, 
-        CatalogEventType eventType, 
-        Instant processedAt);
+	void save(UUID eventId, CatalogEventType eventType, Instant processedAt);
 }

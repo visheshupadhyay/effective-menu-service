@@ -15,78 +15,78 @@ import tools.jackson.databind.JsonNode;
 @Table(name = "effective_menu_snapshot")
 /** Database row that stores one outlet snapshot as JSON. */
 public class EffectiveMenuSnapshotEntity {
-    @Id
-    @Column(name = "outlet_id", nullable = false)
-    private Long outletId;
+	@Id
+	@Column(name = "outlet_id", nullable = false)
+	private Long outletId;
 
-    @Column(name = "snapshot_version", nullable = false)
-    private Long snapshotVersion;
+	@Column(name = "snapshot_version", nullable = false)
+	private Long snapshotVersion;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "effective_menu", nullable = false, columnDefinition = "jsonb")
-    private JsonNode effectiveMenu;
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "effective_menu", nullable = false, columnDefinition = "jsonb")
+	private JsonNode effectiveMenu;
 
-    @Column(name = "calculated_at", nullable = false)
-    private Instant calculatedAt;
+	@Column(name = "calculated_at", nullable = false)
+	private Instant calculatedAt;
 
-    @Column(name = "updated_at", nullable = false)
-    private Instant updatedAt;
+	@Column(name = "updated_at", nullable = false)
+	private Instant updatedAt;
 
-    protected EffectiveMenuSnapshotEntity() {
-    }
+	protected EffectiveMenuSnapshotEntity() {
+	}
 
-    public EffectiveMenuSnapshotEntity(Long outletId, Long snapshotVersion, JsonNode effectiveMenu,
-            Instant calculatedAt, Instant updatedAt) {
+	public EffectiveMenuSnapshotEntity(Long outletId, Long snapshotVersion, JsonNode effectiveMenu,
+			Instant calculatedAt, Instant updatedAt) {
 
-        if (outletId == null || outletId <= 0) {
-            throw new IllegalArgumentException("Outlet Id must be not null and greater than 0");
-        }
+		if (outletId == null || outletId <= 0) {
+			throw new IllegalArgumentException("Outlet Id must be not null and greater than 0");
+		}
 
-        if (snapshotVersion == null || snapshotVersion < 0) {
-            throw new IllegalArgumentException("Snapshot version must be non-negative");
+		if (snapshotVersion == null || snapshotVersion < 0) {
+			throw new IllegalArgumentException("Snapshot version must be non-negative");
 
-        }
+		}
 
-        if (effectiveMenu == null) {
-            throw new IllegalArgumentException("Menu cannot be null");
+		if (effectiveMenu == null) {
+			throw new IllegalArgumentException("Menu cannot be null");
 
-        }
+		}
 
-        if (calculatedAt == null) {
-            throw new IllegalArgumentException("calculatedAt cannot be null");
+		if (calculatedAt == null) {
+			throw new IllegalArgumentException("calculatedAt cannot be null");
 
-        }
+		}
 
-        if (updatedAt == null) {
-            throw new IllegalArgumentException("updatedAt cannot be null");
+		if (updatedAt == null) {
+			throw new IllegalArgumentException("updatedAt cannot be null");
 
-        }
+		}
 
-        this.outletId = outletId;
-        this.snapshotVersion = snapshotVersion;
-        this.effectiveMenu = effectiveMenu;
-        this.calculatedAt = calculatedAt;
-        this.updatedAt = updatedAt;
-    }
+		this.outletId = outletId;
+		this.snapshotVersion = snapshotVersion;
+		this.effectiveMenu = effectiveMenu;
+		this.calculatedAt = calculatedAt;
+		this.updatedAt = updatedAt;
+	}
 
-    public Long getOutletId() {
-        return outletId;
-    }
+	public Long getOutletId() {
+		return outletId;
+	}
 
-    public Long getSnapshotVersion() {
-        return snapshotVersion;
-    }
+	public Long getSnapshotVersion() {
+		return snapshotVersion;
+	}
 
-    public JsonNode getEffectiveMenu() {
-        return effectiveMenu;
-    }
+	public JsonNode getEffectiveMenu() {
+		return effectiveMenu;
+	}
 
-    public Instant getCalculatedAt() {
-        return calculatedAt;
-    }
+	public Instant getCalculatedAt() {
+		return calculatedAt;
+	}
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
+	public Instant getUpdatedAt() {
+		return updatedAt;
+	}
 
 }
