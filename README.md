@@ -109,7 +109,7 @@ a fresh snapshot update.
 exactly-once Kafka delivery. The ledger also grows and needs normal operational
 retention planning, which this MVP does not automate.
 
-**Proof.** [DefaultMenuItemChangedEventHandler](src/main/java/com/vishesh/effectivemenu/catalog/event/application/DefaultMenuItemChangedEventHandler.java),
+Relevant implementation and tests: [DefaultMenuItemChangedEventHandler](src/main/java/com/vishesh/effectivemenu/catalog/event/application/DefaultMenuItemChangedEventHandler.java),
 [DefaultOutletMenuInitializedEventHandler](src/main/java/com/vishesh/effectivemenu/catalog/event/application/DefaultOutletMenuInitializedEventHandler.java),
 [ProcessedEventPersistenceAdapter](src/main/java/com/vishesh/effectivemenu/catalog/event/persistence/ProcessedEventPersistenceAdapter.java),
 [DefaultMenuItemChangedEventHandlerTest](src/test/java/com/vishesh/effectivemenu/catalog/event/application/DefaultMenuItemChangedEventHandlerTest.java),
@@ -135,7 +135,7 @@ precise instead of incorrectly coupling unrelated items.
 observation of the highest applied version, but it is not a total ordering for
 all menu items.
 
-**Proof.** [DefaultMenuItemChangedEventHandler](src/main/java/com/vishesh/effectivemenu/catalog/event/application/DefaultMenuItemChangedEventHandler.java),
+Relevant implementation and tests: [DefaultMenuItemChangedEventHandler](src/main/java/com/vishesh/effectivemenu/catalog/event/application/DefaultMenuItemChangedEventHandler.java),
 [MenuItemChangedEventPostgresIntegrationTest](src/test/java/com/vishesh/effectivemenu/snapshot/persistence/MenuItemChangedEventPostgresIntegrationTest.java),
 and [MenuItemChangedEventApiEndToEndIntegrationTest](src/test/java/com/vishesh/effectivemenu/catalog/event/infrastructure/MenuItemChangedEventApiEndToEndIntegrationTest.java).
 
@@ -160,7 +160,7 @@ normal event flow.
 An operator still needs to inspect the original payload and decide how, or
 whether, it should be corrected and replayed.
 
-**Proof.** [MenuItemChangedKafkaConsumer](src/main/java/com/vishesh/effectivemenu/catalog/event/infrastructure/MenuItemChangedKafkaConsumer.java),
+Relevant implementation and tests: [MenuItemChangedKafkaConsumer](src/main/java/com/vishesh/effectivemenu/catalog/event/infrastructure/MenuItemChangedKafkaConsumer.java),
 [KafkaConsumerErrorConfiguration](src/main/java/com/vishesh/effectivemenu/config/KafkaConsumerErrorConfiguration.java),
 [KafkaDeadLetterConfiguration](src/main/java/com/vishesh/effectivemenu/config/KafkaDeadLetterConfiguration.java),
 [KafkaRetryDlqIntegrationTest](src/test/java/com/vishesh/effectivemenu/config/KafkaRetryDlqIntegrationTest.java),
@@ -190,7 +190,7 @@ requests can still reach PostgreSQL, increasing load and latency. If both Redis
 and the PostgreSQL snapshot are unavailable, the customer request cannot
 succeed.
 
-**Proof.** [EffectiveMenuSnapshotService](src/main/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuSnapshotService.java),
+Relevant implementation and tests: [EffectiveMenuSnapshotService](src/main/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuSnapshotService.java),
 [EffectiveMenuCache](src/main/java/com/vishesh/effectivemenu/snapshot/cache/EffectiveMenuCache.java),
 [EffectiveMenuSnapshotServiceTest](src/test/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuSnapshotServiceTest.java),
 [EffectiveMenuCacheTest](src/test/java/com/vishesh/effectivemenu/snapshot/cache/EffectiveMenuCacheTest.java),
@@ -222,7 +222,7 @@ expiry.
 valid time metadata carried in the snapshot. It does not make the upstream
 Catalog write and downstream response synchronous.
 
-**Proof.** [EffectiveMenuSnapshotService](src/main/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuSnapshotService.java),
+Relevant implementation and tests: [EffectiveMenuSnapshotService](src/main/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuSnapshotService.java),
 [WeeklyScheduleEvaluator](src/main/java/com/vishesh/effectivemenu/snapshot/schedule/WeeklyScheduleEvaluator.java),
 [EffectiveScheduleResolver](src/main/java/com/vishesh/effectivemenu/snapshot/schedule/EffectiveScheduleResolver.java),
 [SeasonalAvailabilityEvaluator](src/main/java/com/vishesh/effectivemenu/snapshot/schedule/SeasonalAvailabilityEvaluator.java),
@@ -257,7 +257,7 @@ materialized composition is currently safe to show or sell.
 data. Its cycle defense prevents unsafe exposure, while the Catalog service is
 the authority that prevents invalid graphs from being configured.
 
-**Proof.** [EffectiveMenuSnapshotService](src/main/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuSnapshotService.java),
+Relevant implementation and tests: [EffectiveMenuSnapshotService](src/main/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuSnapshotService.java),
 [EffectiveMenuItemSnapshotMapper](src/main/java/com/vishesh/effectivemenu/snapshot/application/EffectiveMenuItemSnapshotMapper.java),
 [DefaultMenuItemChangedEventHandlerTest](src/test/java/com/vishesh/effectivemenu/catalog/event/application/DefaultMenuItemChangedEventHandlerTest.java),
 and [MenuItemChangedEventApiEndToEndIntegrationTest](src/test/java/com/vishesh/effectivemenu/catalog/event/infrastructure/MenuItemChangedEventApiEndToEndIntegrationTest.java).
@@ -288,7 +288,7 @@ eligibility metadata before returning the response.
   stale, failed, and DLT events, cache hits/misses/failures/evictions, and
   propagation lag.
 
-**Proof.** [KafkaHealthIndicator](src/main/java/com/vishesh/effectivemenu/monitoring/KafkaHealthIndicator.java),
+Relevant implementation and tests: [KafkaHealthIndicator](src/main/java/com/vishesh/effectivemenu/monitoring/KafkaHealthIndicator.java),
 [EffectiveMenuMetricsEndpoint](src/main/java/com/vishesh/effectivemenu/monitoring/EffectiveMenuMetricsEndpoint.java),
 [KafkaHealthIndicatorTest](src/test/java/com/vishesh/effectivemenu/monitoring/KafkaHealthIndicatorTest.java),
 and [EffectiveMenuOperationalMetricsTest](src/test/java/com/vishesh/effectivemenu/monitoring/EffectiveMenuOperationalMetricsTest.java).
